@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# rain-agent: arquivos gerados em execução
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+grafico*.png
+src/rain_agent/plot/*.png
