@@ -1,6 +1,6 @@
 # rain-agent
 
-Agente que responde perguntas sobre chuva em linguagem natural. Ele traduz a pergunta em SQL, consulta um banco SQLite com dados diários de precipitação do [Open-Meteo](https://open-meteo.com/) e, quando faz sentido, gera um gráfico de barras.
+Agente que responde perguntas sobre chuva em linguagem natural. Ele traduz a pergunta em SQL, consulta um banco SQLite com dados diários de precipitação do [Open-Meteo](https://open-meteo.com/) e, quando faz sentido, gera gráfico de barra ou pizza, a depender dos dados.
 
 ```
 .: quanto choveu por mês em salvador em 2025?
@@ -27,16 +27,17 @@ flowchart LR
 | `update_data` | Busca as coordenadas do local, baixa a chuva diária do período e grava no banco (`INSERT OR REPLACE`). Cria o banco se ele não existir. |
 | `execute_query` | Roda a SQL gerada no SQLite e guarda o resultado no estado do agente (`DataFrameState.data`). Erros de SQL voltam ao LLM, que corrige a consulta. |
 | `bar_plot` | Lê os dados do estado e salva um gráfico de barras em `plot/grafico.png`. |
+| `pie_plot` | Lê os dados do estado e salva um gráfico de pizza em `plot/grafico.png`. |
+
+### Escolha automática do gráfico
+
+| Formato do resultado | Gráfico |
+| --- | --- |
+| Uma coluna de data ou categoria e uma ou mais colunas numéricas | Barras |
+| Poucas categorias (até ~6) cujos valores são partes de um total | Pizza |
+| Duas colunas numéricas, comparando uma com a outra | Dispersão |
 
 3. Toda chamada de ferramenta passa pelo middleware `tool_monitor`, que imprime no terminal qual ferramenta está rodando.
-
-### Injeção de erros
-
-`middlewares.py` corrompe de propósito as três primeiras consultas de `execute_query` (troca `select`, `precipitacao` e `chuva` por uma palavra inválida). Serve para testar se o agente se recupera de SQL quebrada. Para desligar, passe uma lista vazia ao `ErrorInjector`:
-
-```python
-error_injector = ErrorInjector([], "seaas")
-```
 
 ## Requisitos
 
@@ -151,30 +152,19 @@ src/rain_agent/
 
 - A memória da conversa fica só na RAM: some ao sair do programa.
 - Cada gráfico sobrescreve o anterior.
-- O agente só conhece a tabela `chuva` e só faz gráficos de barras.
+- O agente só conhece a tabela `chuva`.
 
 ## Projetos futuros
 
 ### Novos tipos de gráfico
 
-Duas ferramentas novas, ao lado do `bar_plot`:
+Uma ferramenta nova, ao lado do `bar_plot` e `pie_plot`:
 
 | Ferramenta | Gráfico | Exemplo de pergunta |
 | --- | --- | --- |
-| `pie_plot` | Pizza | "qual a participação de cada estação do ano na chuva de 2025?" |
 | `scatter_plot` | Dispersão | "a chuva de salvador acompanha a de recife dia a dia?" |
 
-As duas vão seguir o padrão do `bar_plot`: ler os dados que o `execute_query` guardou no estado do agente e salvar a imagem em `plot/`.
-
-### Escolha automática do gráfico
-
-Hoje o agente decide se gera um gráfico olhando só para a pergunta. A ideia é que ele passe a escolher o tipo de gráfico olhando também para os dados que voltaram do banco:
-
-| Formato do resultado | Gráfico |
-| --- | --- |
-| Uma coluna de data ou categoria e uma ou mais colunas numéricas | Barras |
-| Poucas categorias (até ~6) cujos valores são partes de um total | Pizza |
-| Duas colunas numéricas, comparando uma com a outra | Dispersão |
+Ela irá seguir o padrão de `bar_plot` e `pie_plot`: ler os dados que o `execute_query` guardou no estado do agente e salvar a imagem em `plot/`.
 
 ## Licença
 
