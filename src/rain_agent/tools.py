@@ -14,6 +14,8 @@ from rain_agent.states import DataFrameState
 GRAFICO = Path(__file__).resolve().parent / "plot" / "grafico.png"
 LIMIT_NO_MESSAGE = 20
 
+MISSING_COLUMNS_MESSAGE = lambda missing_columns, tool_name, result: "Essas colunas não aparecem nos dados retornados utilizando a consulta mais recente: [" + ", ".join(missing_columns) + "]. Colunas disponíveis: [" + ", ".join(result.columns) + f"]. Caso alguma coluna disponível sirva para o gráfico desejado, olhe nas colunas disponíveis e chame a tool {tool_name} com essa coluna no lugar da coluna faltante. Caso nenhuma coluna disponível sirva, construa uma nova query SQL e utilize a tool execute_query para executá-la."
+
 @tool
 def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState], reason: str):
     """Executa a query gerada no banco de dados
@@ -82,9 +84,40 @@ def bar_plot(x_column: str, y_columns: list[str], runtime: ToolRuntime[None, Dat
     for col in [*y_columns, x_column]:
         if col not in result.columns: missing_columns.append(col)
 
-    if len(missing_columns) > 0: return "Essas colunas não aparecem nos dados retornados utilizando a consulta mais recente: [" + ", ".join(missing_columns) + "]. Colunas disponíveis: [" + ", ".join(result.columns) + "]. Caso alguma coluna disponível sirva para o gráfico desejado, olhe nas colunas disponíveis e chame a tool bar_plot com essa coluna no lugar da coluna faltante. Caso nenhuma coluna disponível sirva, construa uma nova query SQL e utilize a tool execute_query para executá-la."
+    if len(missing_columns) > 0: return MISSING_COLUMNS_MESSAGE(missing_columns, "bar_plot", result)
 
     ax = result.plot.bar(x=x_column, y=y_columns)
+    fig = ax.get_figure()
+    fig.tight_layout()
+    GRAFICO.parent.mkdir(exist_ok=True)
+    fig.savefig(GRAFICO)
+    plt.close(fig)
+
+    return "Gráfico gerado com sucesso."
+
+@tool
+def pie_plot(label_column: str, size_column: str, runtime: ToolRuntime[None, DataFrameState]) -> str:
+    """Gera um gráfico de barras
+
+    Rules:
+        a consulta do banco mais recente tem que ter retornado algum dado, contendo tanto label_column quanto size_column
+    
+    Args:
+        label_column: coluna da tabela contendo as labels do gráfico de pizza
+        size_column: coluna da tabela contendo os tamanhos das partes do gráfico de pizza
+    """
+
+    result = pd.DataFrame(runtime.state.get("data"))
+
+    if result.empty: return "sem dados para plotar. utilize a tool execute_query para fazer uma nova consulta antes de gerar o gráfico."
+
+    missing_columns = []
+    for col in [label_column, size_column]:
+        if col not in result.columns: missing_columns.append(col)
+
+    if len(missing_columns) > 0: return MISSING_COLUMNS_MESSAGE(missing_columns, "pie_plot", result)
+
+    ax = result.set_index(label_column).plot.pie(y=size_column)
     fig = ax.get_figure()
     fig.tight_layout()
     GRAFICO.parent.mkdir(exist_ok=True)
