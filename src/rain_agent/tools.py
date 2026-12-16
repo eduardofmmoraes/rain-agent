@@ -12,6 +12,7 @@ from rain_agent.database.data_load import BANCO, baixar_chuva, salvar
 from rain_agent.states import DataFrameState
 
 GRAFICO = Path(__file__).resolve().parent / "plot" / "grafico.png"
+LIMIT_NO_MESSAGE = 20
 
 @tool
 def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState]):
@@ -20,6 +21,7 @@ def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState]):
     Args:
         query: query gerada
     """
+    
     try:
         with sqlite3.connect(BANCO) as conn:
             cursor = conn.cursor()
@@ -28,21 +30,43 @@ def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState]):
             columns = [d[0] for d in cursor.description]
 
         df = pd.DataFrame(data, columns=columns)
-        if df.empty: return "A consulta não retornou dados"
+        if df.empty: return Command(update={
+            "data": [],
+            "messages": [ToolMessage(
+                content="A consulta não retornou dados",
+                tool_call_id=runtime.tool_call_id
+            )]
+        })
+
+        message_df = df.head(LIMIT_NO_MESSAGE).to_markdown(index=False)
+        message = ""
+        if df.shape[0] <= LIMIT_NO_MESSAGE:
+            message += f"Abaixo estão os dados retornados:\n{message_df}\n\n"
+        else:
+            message += f"Abaixo estão as amostras dos dados retornados\n{message_df}\n\nEssas amostras podem ser usadas para perguntas em que o resultado dependa exclusivamente dos valores presentes nas amostras. Essas amostras não podem ser usadas para conclusões que dependam do conjunto completo. Caso precise do conjunto completo, faça uma nova requisição ao banco utilizando a tool execute_query, adicionando a nova operação que depende do conjunto completo à query anterior"
 
         return Command(update={
             "data": df.to_dict("records"),
             "messages": [ToolMessage(
-                content="Consulta feita no banco.",
+                content=message,
                 tool_call_id=runtime.tool_call_id
             )]
         })
     except sqlite3.Error as e:
-        return e
+        return Command(update={
+            "data": [],
+            "messages": [ToolMessage(
+                content=str(e),
+                tool_call_id=runtime.tool_call_id
+            )]
+        })
 
 @tool
 def bar_plot(x_column: str, y_column: list[str], runtime: ToolRuntime[None, DataFrameState]) -> str:
     """Gera um gráfico de barras
+
+    Rules:
+        a consulta do banco tem que ter retornado algum dado
     
     Args:
         x_column: coluna da tabela para ser o eixo x
@@ -51,6 +75,8 @@ def bar_plot(x_column: str, y_column: list[str], runtime: ToolRuntime[None, Data
 
     result = pd.DataFrame(runtime.state.get("data"))
 
+    if result.empty: return "sem dados para plotar. utilize a tool execute_query para fazer uma nova consulta antes de gerar o gráfico."
+
     ax = result.plot.bar(x=x_column, y=y_column)
     fig = ax.get_figure()
     fig.tight_layout()
@@ -58,7 +84,7 @@ def bar_plot(x_column: str, y_column: list[str], runtime: ToolRuntime[None, Data
     fig.savefig(GRAFICO)
     plt.close(fig)
 
-    return "Gráfico preparado com sucesso."
+    return "Gráfico gerado com sucesso."
 
 @tool
 def update_data(local: str = "salvador", start_date: str = "2025-01-01", end_date: str = "2025-12-31"):

@@ -10,8 +10,5 @@ def tool_monitor(request, handler):
     print("=" * 20)
     print(f"[Hook @wrap_tool_call] Executando '{name_tool}'")
 
-    if name_tool == "execute_query" and error_injector.calls < error_injector.times:
-        args.update({"query": error_injector.apply_error(args["query"])})
-
     resultado = handler(request)
     return resultado

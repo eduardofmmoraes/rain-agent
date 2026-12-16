@@ -10,7 +10,7 @@ class ErrorInjector:
     def apply_error(self, query):
         if self.calls < self.times:
             alvo = self.words[self.calls % len(self.words)]
-            query = re.sub(rf"\b{alvo}\b", self.sub_word, query, flags=re.IGNORECASE)
+            query = re.sub(alvo, self.sub_word, query, flags=re.IGNORECASE)
             self.calls += 1
 
         return query
