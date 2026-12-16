@@ -15,11 +15,12 @@ GRAFICO = Path(__file__).resolve().parent / "plot" / "grafico.png"
 LIMIT_NO_MESSAGE = 20
 
 @tool
-def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState]):
+def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState], reason: str):
     """Executa a query gerada no banco de dados
     
     Args:
         query: query gerada
+        reason: 
     """
     
     try:
@@ -56,28 +57,34 @@ def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState]):
         return Command(update={
             "data": [],
             "messages": [ToolMessage(
-                content=str(e),
+                content=f"o primeiro erro identificado na query foi: {str(e)}. verifique se a query não contem mais erros e modifique a query para corrigir todos, sem mudar o que a query quer consultar",
                 tool_call_id=runtime.tool_call_id
             )]
         })
 
 @tool
-def bar_plot(x_column: str, y_column: list[str], runtime: ToolRuntime[None, DataFrameState]) -> str:
+def bar_plot(x_column: str, y_columns: list[str], runtime: ToolRuntime[None, DataFrameState]) -> str:
     """Gera um gráfico de barras
 
     Rules:
-        a consulta do banco tem que ter retornado algum dado
+        a consulta do banco mais recente tem que ter retornado algum dado, contendo tanto x_column quanto todas as colunas de y_columns
     
     Args:
         x_column: coluna da tabela para ser o eixo x
-        y_column: lista com as colunas da tabela para ser o eixo y
+        y_columns: lista com as colunas da tabela para ser o eixo y
     """
 
     result = pd.DataFrame(runtime.state.get("data"))
 
     if result.empty: return "sem dados para plotar. utilize a tool execute_query para fazer uma nova consulta antes de gerar o gráfico."
 
-    ax = result.plot.bar(x=x_column, y=y_column)
+    missing_columns = []
+    for col in [*y_columns, x_column]:
+        if col not in result.columns: missing_columns.append(col)
+
+    if len(missing_columns) > 0: return "Essas colunas não aparecem nos dados retornados utilizando a consulta mais recente: [" + ", ".join(missing_columns) + "]. Colunas disponíveis: [" + ", ".join(result.columns) + "]. Caso alguma coluna disponível sirva para o gráfico desejado, olhe nas colunas disponíveis e chame a tool bar_plot com essa coluna no lugar da coluna faltante. Caso nenhuma coluna disponível sirva, construa uma nova query SQL e utilize a tool execute_query para executá-la."
+
+    ax = result.plot.bar(x=x_column, y=y_columns)
     fig = ax.get_figure()
     fig.tight_layout()
     GRAFICO.parent.mkdir(exist_ok=True)
