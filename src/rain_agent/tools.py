@@ -25,12 +25,11 @@ def only_read(action, *_):
     return sqlite3.SQLITE_OK if action in ALLOWED_COMMANDS else sqlite3.SQLITE_DENY
 
 @tool
-def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState], reason: str):
+def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState]):
     """Executa a query gerada no banco de dados
     
     Args:
         query: query gerada
-        reason: 
     """
     
     try:
@@ -100,7 +99,7 @@ def bar_plot(x_column: str, y_columns: list[str], plot_name: str, plot_title: st
     ax = result.plot.bar(x=x_column, y=y_columns, title=plot_title)
     fig = ax.get_figure()
     fig.tight_layout()
-    GRAFICO.parent.mkdir(exist_ok=True)
+    GRAFICO.mkdir(exist_ok=True)
     fig.savefig(GRAFICO / f"{plot_name}.png")
     plt.close(fig)
 
@@ -133,7 +132,7 @@ def pie_plot(label_column: str, size_column: str, plot_name: str, plot_title: st
     ax = result.set_index(label_column).plot.pie(y=size_column, title=plot_title)
     fig = ax.get_figure()
     fig.tight_layout()
-    GRAFICO.parent.mkdir(exist_ok=True)
+    GRAFICO.mkdir(exist_ok=True)
     fig.savefig(GRAFICO / f"{plot_name}.png")
     plt.close(fig)
 

@@ -16,7 +16,7 @@ DB Schema:
         chuva(id: integer, local: text, data: timestamp, precipitacao_mm: real)
     """
 
-    sql_llm = get_model("gemini")
+    sql_llm = get_model("qwen")
     agent = create_agent(
         model=sql_llm,
         tools=[bar_plot, update_data, execute_query, pie_plot],
