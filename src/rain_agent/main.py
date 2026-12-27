@@ -9,6 +9,17 @@ from rain_agent.tools import bar_plot, update_data, execute_query, pie_plot
 from rain_agent.middlewares import tool_monitor
 from rain_agent.states import DataFrameState
 
+def choose_model(names):
+    for model in names:
+        try:
+            llm = get_model(model)
+            llm.invoke("Responda apenas ok.")
+            print(f"Modelo utilizado: {model}")
+            return llm
+        except Exception as e:
+            print(f"Modelo {model} indisponível.")
+    raise SystemExit("Nenhum modelo disponível")
+
 def main():
     sql_schema = """
 DB Schema:
@@ -16,7 +27,8 @@ DB Schema:
         chuva(id: integer, local: text, data: timestamp, precipitacao_mm: real)
     """
 
-    sql_llm = get_model("qwen")
+    sql_llm = choose_model(["qwen", "gemini"])
+
     agent = create_agent(
         model=sql_llm,
         tools=[bar_plot, update_data, execute_query, pie_plot],
