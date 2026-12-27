@@ -11,10 +11,18 @@ from langgraph.types import Command
 from rain_agent.database.data_load import BANCO, baixar_chuva, salvar
 from rain_agent.states import DataFrameState
 
-GRAFICO = Path(__file__).resolve().parent / "plot" / "grafico.png"
+GRAFICO = Path(__file__).resolve().parent / "plot"
 LIMIT_NO_MESSAGE = 20
 
 MISSING_COLUMNS_MESSAGE = lambda missing_columns, tool_name, result: "Essas colunas não aparecem nos dados retornados utilizando a consulta mais recente: [" + ", ".join(missing_columns) + "]. Colunas disponíveis: [" + ", ".join(result.columns) + f"]. Caso alguma coluna disponível sirva para o gráfico desejado, olhe nas colunas disponíveis e chame a tool {tool_name} com essa coluna no lugar da coluna faltante. Caso nenhuma coluna disponível sirva, construa uma nova query SQL e utilize a tool execute_query para executá-la."
+
+ALLOWED_COMMANDS = {
+    sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ,
+    sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE,
+}
+
+def only_read(action, *_):
+    return sqlite3.SQLITE_OK if action in ALLOWED_COMMANDS else sqlite3.SQLITE_DENY
 
 @tool
 def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState], reason: str):
@@ -27,6 +35,7 @@ def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState], reason
     
     try:
         with sqlite3.connect(BANCO) as conn:
+            conn.set_authorizer(only_read)
             cursor = conn.cursor()
             cursor.execute(query)
             data = cursor.fetchall()
@@ -65,7 +74,7 @@ def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState], reason
         })
 
 @tool
-def bar_plot(x_column: str, y_columns: list[str], runtime: ToolRuntime[None, DataFrameState]) -> str:
+def bar_plot(x_column: str, y_columns: list[str], plot_name: str, plot_title: str, runtime: ToolRuntime[None, DataFrameState]) -> str:
     """Gera um gráfico de barras
 
     Rules:
@@ -74,6 +83,8 @@ def bar_plot(x_column: str, y_columns: list[str], runtime: ToolRuntime[None, Dat
     Args:
         x_column: coluna da tabela para ser o eixo x
         y_columns: lista com as colunas da tabela para ser o eixo y
+        plot_name: nome do gráfico
+        plot_title: título do gráfico
     """
 
     result = pd.DataFrame(runtime.state.get("data"))
@@ -86,18 +97,18 @@ def bar_plot(x_column: str, y_columns: list[str], runtime: ToolRuntime[None, Dat
 
     if len(missing_columns) > 0: return MISSING_COLUMNS_MESSAGE(missing_columns, "bar_plot", result)
 
-    ax = result.plot.bar(x=x_column, y=y_columns)
+    ax = result.plot.bar(x=x_column, y=y_columns, title=plot_title)
     fig = ax.get_figure()
     fig.tight_layout()
     GRAFICO.parent.mkdir(exist_ok=True)
-    fig.savefig(GRAFICO)
+    fig.savefig(GRAFICO / f"{plot_name}.png")
     plt.close(fig)
 
     return "Gráfico gerado com sucesso."
 
 @tool
-def pie_plot(label_column: str, size_column: str, runtime: ToolRuntime[None, DataFrameState]) -> str:
-    """Gera um gráfico de barras
+def pie_plot(label_column: str, size_column: str, plot_name: str, plot_title: str, runtime: ToolRuntime[None, DataFrameState]) -> str:
+    """Gera um gráfico de pizza
 
     Rules:
         a consulta do banco mais recente tem que ter retornado algum dado, contendo tanto label_column quanto size_column
@@ -105,6 +116,8 @@ def pie_plot(label_column: str, size_column: str, runtime: ToolRuntime[None, Dat
     Args:
         label_column: coluna da tabela contendo as labels do gráfico de pizza
         size_column: coluna da tabela contendo os tamanhos das partes do gráfico de pizza
+        plot_name: nome do gráfico
+        plot_title: título do gráfico
     """
 
     result = pd.DataFrame(runtime.state.get("data"))
@@ -117,18 +130,19 @@ def pie_plot(label_column: str, size_column: str, runtime: ToolRuntime[None, Dat
 
     if len(missing_columns) > 0: return MISSING_COLUMNS_MESSAGE(missing_columns, "pie_plot", result)
 
-    ax = result.set_index(label_column).plot.pie(y=size_column)
+    ax = result.set_index(label_column).plot.pie(y=size_column, title=plot_title)
     fig = ax.get_figure()
     fig.tight_layout()
     GRAFICO.parent.mkdir(exist_ok=True)
-    fig.savefig(GRAFICO)
+    fig.savefig(GRAFICO / f"{plot_name}.png")
     plt.close(fig)
 
     return "Gráfico gerado com sucesso."
 
 @tool
 def update_data(local: str = "salvador", start_date: str = "2025-01-01", end_date: str = "2025-12-31"):
-    """Atualiza o banco de dados com dados da api do openmeteo. 
+    """Atualiza o banco de dados com dados da api do openmeteo apenas se a cidade requisitada
+    ou período requisitado não estiver presente no banco
     Cria o banco caso ele não exista
     
     Args:

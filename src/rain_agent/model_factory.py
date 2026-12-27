@@ -8,10 +8,8 @@ load_dotenv()
 def get_model(model_name):
     if model_name == "gemini":
         return init_chat_model(
-            model="google_genai:gemini-3.8-flash",
-            api_key=os.getenv("GEMINI_API_KEY"),
-            configurable_fields="any",
-            temperature=os.getenv("GEMINI_TEMPERATURE")
+            model="google_genai:gemini-3.5-flash-lite",
+            api_key=os.getenv("GEMINI_API_KEY")
         )
 
     if model_name == "qwen":
