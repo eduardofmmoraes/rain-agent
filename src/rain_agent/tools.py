@@ -2,6 +2,7 @@ import sqlite3
 from pathlib import Path
 
 import pandas as pd
+import io
 
 from matplotlib import pyplot as plt
 from langchain.tools import tool, ToolRuntime
@@ -73,7 +74,7 @@ def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState]):
         })
 
 @tool
-def bar_plot(x_column: str, y_columns: list[str], plot_name: str, plot_title: str, runtime: ToolRuntime[None, DataFrameState]) -> str:
+def bar_plot(x_column: str, y_columns: list[str], plot_title: str, runtime: ToolRuntime[None, DataFrameState]) -> str:
     """Gera um gráfico de barras
 
     Rules:
@@ -82,28 +83,44 @@ def bar_plot(x_column: str, y_columns: list[str], plot_name: str, plot_title: st
     Args:
         x_column: coluna da tabela para ser o eixo x
         y_columns: lista com as colunas da tabela para ser o eixo y
-        plot_name: nome do gráfico
         plot_title: título do gráfico
     """
 
     result = pd.DataFrame(runtime.state.get("data"))
 
-    if result.empty: return "sem dados para plotar. utilize a tool execute_query para fazer uma nova consulta antes de gerar o gráfico."
+    if result.empty: return Command(update={
+        "plot": None,
+        "messages": [ToolMessage(
+            content="sem dados para plotar. utilize a tool execute_query para fazer uma nova consulta antes de gerar o gráfico.",
+            tool_call_id=runtime.tool_call_id
+        )]
+    })
 
     missing_columns = []
     for col in [*y_columns, x_column]:
         if col not in result.columns: missing_columns.append(col)
 
-    if len(missing_columns) > 0: return MISSING_COLUMNS_MESSAGE(missing_columns, "bar_plot", result)
+    if len(missing_columns) > 0: return Command(update={
+        "plot": None,
+        "messages": [ToolMessage(
+            content=MISSING_COLUMNS_MESSAGE(missing_columns, "bar_plot", result),
+            tool_call_id=runtime.tool_call_id
+        )]
+    })
 
     ax = result.plot.bar(x=x_column, y=y_columns, title=plot_title)
     fig = ax.get_figure()
     fig.tight_layout()
-    GRAFICO.mkdir(exist_ok=True)
-    fig.savefig(GRAFICO / f"{plot_name}.png")
-    plt.close(fig)
+    buffer = io.BytesIO()
+    fig.savefig(buffer, format="png")
 
-    return "Gráfico gerado com sucesso."
+    return Command(update={
+        "plot": buffer.getvalue(),
+        "messages": [ToolMessage(
+            content="Gráfico gerado com sucesso.",
+            tool_call_id=runtime.tool_call_id
+        )]
+    })
 
 @tool
 def pie_plot(label_column: str, size_column: str, plot_name: str, plot_title: str, runtime: ToolRuntime[None, DataFrameState]) -> str:
@@ -121,22 +138,39 @@ def pie_plot(label_column: str, size_column: str, plot_name: str, plot_title: st
 
     result = pd.DataFrame(runtime.state.get("data"))
 
-    if result.empty: return "sem dados para plotar. utilize a tool execute_query para fazer uma nova consulta antes de gerar o gráfico."
+    if result.empty: return Command(update={
+        "plot": None,
+        "messages": [ToolMessage(
+            content="sem dados para plotar. utilize a tool execute_query para fazer uma nova consulta antes de gerar o gráfico.",
+            tool_call_id=runtime.tool_call_id
+        )]
+    })
 
     missing_columns = []
     for col in [label_column, size_column]:
         if col not in result.columns: missing_columns.append(col)
 
-    if len(missing_columns) > 0: return MISSING_COLUMNS_MESSAGE(missing_columns, "pie_plot", result)
+    if len(missing_columns) > 0: return Command(update={
+        "plot": None,
+        "messages": [ToolMessage(
+            content=MISSING_COLUMNS_MESSAGE(missing_columns, "pie_plot", result),
+            tool_call_id=runtime.tool_call_id
+        )]
+    })
 
     ax = result.set_index(label_column).plot.pie(y=size_column, title=plot_title)
     fig = ax.get_figure()
     fig.tight_layout()
-    GRAFICO.mkdir(exist_ok=True)
-    fig.savefig(GRAFICO / f"{plot_name}.png")
-    plt.close(fig)
+    buffer = io.BytesIO()
+    fig.savefig(buffer, format="png")
 
-    return "Gráfico gerado com sucesso."
+    return Command(update={
+        "plot": buffer.getvalue(),
+        "messages": [ToolMessage(
+            content="Gráfico gerado com sucesso.",
+            tool_call_id=runtime.tool_call_id
+        )]
+    })
 
 @tool
 def update_data(local: str = "salvador", start_date: str = "2025-01-01", end_date: str = "2025-12-31"):
