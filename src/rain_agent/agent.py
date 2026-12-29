@@ -19,7 +19,7 @@ DB Schema:
         model=model,
         tools=[bar_plot, update_data, execute_query, pie_plot],
         system_prompt=(
-            "Você é um especialista em SQLITE. Sempre que requisitado, você converte linguagem natural em consulta SQL. Se achar adequado, a depender da consulta, gere um gráfico."
+            "Você é um especialista em POSTGRES. Sempre que requisitado, você converte linguagem natural em consulta SQL. Se achar adequado, a depender da consulta, gere um gráfico."
             f"{sql_schema}"
             "por padrão, monte a consulta para que o eixo x do gráfico seja a data"
         ),

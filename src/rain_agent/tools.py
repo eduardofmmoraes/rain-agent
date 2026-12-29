@@ -1,16 +1,18 @@
 import sqlite3
 from pathlib import Path
-
+import os
 import pandas as pd
 import io
+import psycopg2 as pg
 
 from matplotlib import pyplot as plt
 from langchain.tools import tool, ToolRuntime
 from langchain.messages import ToolMessage
 from langgraph.types import Command
 
-from rain_agent.database.data_load import BANCO, baixar_chuva, salvar
+from rain_agent.database.data_load import baixar_chuva, salvar
 from rain_agent.states import DataFrameState
+from decimal import Decimal
 
 GRAFICO = Path(__file__).resolve().parent / "plot"
 LIMIT_NO_MESSAGE = 20
@@ -34,14 +36,24 @@ def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState]):
     """
     
     try:
-        with sqlite3.connect(BANCO) as conn:
-            conn.set_authorizer(only_read)
+        # with sqlite3.connect(BANCO) as conn:
+        #     conn.set_authorizer(only_read)
+        #     cursor = conn.cursor()
+            # cursor.execute(query)
+            # data = cursor.fetchall()
+            # columns = [d[0] for d in cursor.description]
+
+        # df = pd.DataFrame(data, columns=columns)
+        # response = supabase.table("chuva").
+
+        with pg.connect(os.environ.get("DATABASE_URL")) as conn:
+            conn.set_session(readonly=True)
             cursor = conn.cursor()
             cursor.execute(query)
             data = cursor.fetchall()
             columns = [d[0] for d in cursor.description]
-
         df = pd.DataFrame(data, columns=columns)
+
         if df.empty: return Command(update={
             "data": [],
             "messages": [ToolMessage(
@@ -64,7 +76,7 @@ def execute_query(query: str, runtime: ToolRuntime[None, DataFrameState]):
                 tool_call_id=runtime.tool_call_id
             )]
         })
-    except sqlite3.Error as e:
+    except pg.Error as e:
         return Command(update={
             "data": [],
             "messages": [ToolMessage(
@@ -87,6 +99,7 @@ def bar_plot(x_column: str, y_columns: list[str], plot_title: str, runtime: Tool
     """
 
     result = pd.DataFrame(runtime.state.get("data"))
+    result = result.map(lambda v: float(v) if isinstance(v, Decimal) else v)
 
     if result.empty: return Command(update={
         "plot": None,
@@ -137,6 +150,7 @@ def pie_plot(label_column: str, size_column: str, plot_name: str, plot_title: st
     """
 
     result = pd.DataFrame(runtime.state.get("data"))
+    result = result.map(lambda v: float(v) if isinstance(v, Decimal) else v)
 
     if result.empty: return Command(update={
         "plot": None,

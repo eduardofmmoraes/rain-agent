@@ -2,7 +2,6 @@ import pandas as pd
 import base64
 import uvicorn
 
-from rain_agent.database.data_load import BANCO
 from rain_agent.agent import build_agent
 from rain_agent.model_factory import get_model
 from fastapi import FastAPI

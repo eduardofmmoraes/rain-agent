@@ -1,6 +1,6 @@
 # rain-agent
 
-API com um agente que responde perguntas sobre chuva em linguagem natural. Ele traduz a pergunta em SQL, consulta um banco SQLite com dados diários de precipitação do [Open-Meteo](https://open-meteo.com/) e, quando faz sentido, gera um gráfico de barras ou de pizza.
+API com um agente que responde perguntas sobre chuva em linguagem natural. Ele traduz a pergunta em SQL, consulta um banco PostgreSQL com dados diários de precipitação do [Open-Meteo](https://open-meteo.com/) e, quando faz sentido, gera um gráfico de barras ou de pizza.
 
 ```http
 POST /query/agent
@@ -17,7 +17,7 @@ POST /query/agent
 flowchart LR
     C[Cliente HTTP] -- pergunta --> F[API FastAPI<br/>POST /query/agent]
     F --> A[Agente LangChain<br/>Qwen ou Gemini]
-    A -- update_data --> OM[Open-Meteo<br/>geocoding + histórico] --> DB[(database/db.sqlite3)]
+    A -- update_data --> OM[Open-Meteo<br/>geocoding + histórico] --> DB[(PostgreSQL<br/>tabela chuva)]
     A -- execute_query --> DB
     DB -- linhas --> S[Estado do agente<br/>campos data e plot]
     S -- data --> P[bar_plot / pie_plot]
@@ -34,23 +34,24 @@ flowchart LR
 
 | Ferramenta | O que faz |
 | --- | --- |
-| `update_data` | Busca as coordenadas do local, baixa a chuva diária do período e grava no banco (`INSERT OR REPLACE`). Cria o banco se ele não existir. |
-| `execute_query` | Roda a SQL gerada no SQLite, em modo somente leitura, e guarda o resultado no estado do agente (`DataFrameState.data`). Erros de SQL voltam ao LLM, que corrige a consulta. |
+| `execute_query` | Roda a SQL gerada no PostgreSQL, em modo somente leitura, e guarda o resultado no estado do agente (`DataFrameState.data`). Erros de SQL voltam ao LLM, que corrige a consulta. |
 | `bar_plot` | Lê os dados do estado e gera um gráfico de barras em PNG (`DataFrameState.plot`). |
 | `pie_plot` | Lê os dados do estado e gera um gráfico de pizza em PNG (`DataFrameState.plot`). |
+| `update_data` | Busca as coordenadas do local, baixa a chuva diária do período no Open-Meteo e grava no banco. |
 
 4. Toda chamada de ferramenta passa pelo middleware `tool_monitor`, que imprime no terminal qual ferramenta está rodando.
 5. A API devolve o texto da resposta e o gráfico, se houver. A imagem fica em memória; nada é salvo em disco.
 
 Dois cuidados no `execute_query`:
 
-- **Somente leitura:** um authorizer do SQLite bloqueia qualquer comando que altere o banco, mesmo que o LLM o gere.
+- **Somente leitura:** a consulta roda em uma transação `read only`, e o PostgreSQL recusa qualquer comando que altere o banco, mesmo que o LLM o gere.
 - **Amostra para o LLM:** com mais de 20 linhas, o modelo recebe só as 20 primeiras. O resultado completo fica no estado, de onde os gráficos leem.
 
 ## Requisitos
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/) (recomendado) ou pip
+- Um banco PostgreSQL, local ou hospedado, como o [Supabase](https://supabase.com/)
 - Pelo menos um modelo de linguagem:
   - **Padrão:** [LM Studio](https://lmstudio.ai/) rodando localmente com o modelo `qwen/qwen3.6-35b-a3b` carregado e o servidor ligado.
   - **Reserva:** uma chave da API do Gemini, usada quando o Qwen não responde ao iniciar.
@@ -77,6 +78,8 @@ pip install -e .
 Crie um arquivo `.env` na raiz do projeto:
 
 ```env
+DATABASE_URL="postgresql://usuario:senha@host:5432/banco"
+
 LMSTUDIO_URL="http://localhost:1234/v1"
 
 # Modelo reserva
@@ -89,6 +92,7 @@ LANGSMITH_API_KEY="sua-chave"
 
 | Variável | Obrigatória | Uso |
 | --- | --- | --- |
+| `DATABASE_URL` | sim | Conexão com o PostgreSQL. |
 | `LMSTUDIO_URL` | para usar o Qwen | Endereço do servidor do LM Studio (API compatível com OpenAI). |
 | `GEMINI_API_KEY` | para usar o Gemini | Chave da API do Google Gemini. |
 | `LANGSMITH_*` | não | Com `LANGSMITH_TRACING=true`, as perguntas, as consultas SQL e as respostas são enviadas ao LangSmith. |
@@ -97,7 +101,7 @@ O `.env` está no `.gitignore` e não deve ser commitado.
 
 ## Uso
 
-Inicie a API:
+Com a tabela criada e os dados carregados (veja [Banco de dados](#banco-de-dados)), inicie a API:
 
 ```bash
 uv run uvicorn rain_agent.main:app
@@ -106,6 +110,8 @@ uv run uvicorn rain_agent.main:app
 Se instalou com pip, ative o ambiente e use o mesmo comando sem o `uv run`.
 
 Ela fica em `http://127.0.0.1:8000`, com documentação interativa em [`/docs`](http://127.0.0.1:8000/docs). Se nenhum modelo estiver disponível, o servidor não inicia.
+
+O comando `uv run rain-agent` também inicia a API, mas em `0.0.0.0`, o que a deixa acessível para toda a rede local.
 
 ### `POST /query/agent`
 
@@ -156,26 +162,57 @@ if resposta["plot"]:
 
 O arquivo `request.http` traz um pedido pronto para clientes HTTP de editor, como o REST Client do VS Code.
 
-### Primeiros dados
-
-Na primeira vez o banco está vazio, então comece pedindo os dados:
-
-```json
-{"query": "baixe os dados de chuva de salvador de 2025"}
-```
-
 ## Banco de dados
 
-SQLite em `src/rain_agent/database/db.sqlite3`, com uma tabela:
+O agente consulta uma única tabela:
 
-| Coluna | Tipo | Conteúdo |
-| --- | --- | --- |
-| `id` | INTEGER | Chave primária |
-| `local` | TEXT | Nome do local em minúsculas, como devolvido pela geocodificação |
-| `data` | TEXT | Dia no formato `AAAA-MM-DD` |
-| `precipitacao_mm` | REAL | Chuva total do dia em mm (`NULL` sem medição) |
+```sql
+create table chuva (
+    id bigint generated by default as identity primary key,
+    local text not null,
+    data date not null,
+    precipitacao_mm double precision check (precipitacao_mm >= 0),
+    unique (local, data)
+);
+```
 
-O par `(local, data)` é único: baixar o mesmo período de novo atualiza as linhas em vez de duplicá-las.
+| Coluna | Conteúdo |
+| --- | --- |
+| `local` | Nome do local em minúsculas, como devolvido pela geocodificação |
+| `data` | Dia da medição |
+| `precipitacao_mm` | Chuva total do dia em mm (`NULL` sem medição) |
+
+Se a tabela ficar em um serviço que expõe o banco por uma API pública, como o Supabase, ative o RLS nela.
+
+### Carregar os dados
+
+Este script baixa um local do Open-Meteo e grava no banco. Rode com `uv run python carregar.py`:
+
+```python
+import os
+
+import psycopg2
+from dotenv import load_dotenv
+from psycopg2.extras import execute_values
+
+from rain_agent.database.data_load import baixar_chuva
+
+load_dotenv()
+linhas = baixar_chuva("salvador", "2025-01-01", "2025-12-31")
+
+with psycopg2.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
+    execute_values(
+        cur,
+        """
+        insert into chuva (local, data, precipitacao_mm) values %s
+        on conflict (local, data) do update
+        set precipitacao_mm = excluded.precipitacao_mm
+        """,
+        linhas,
+    )
+```
+
+Como o par `(local, data)` é único, baixar o mesmo período de novo atualiza as linhas em vez de duplicá-las.
 
 ## Trocar de modelo
 
@@ -199,19 +236,10 @@ src/rain_agent/
 ├── middlewares.py     # tool_monitor: log das ferramentas
 ├── utils.py           # ErrorInjector: injeta erros em SQL, para testes
 └── database/
-    ├── data_load.py   # Open-Meteo → SQLite
-    └── db.sqlite3     # gerado, fora do git
+    └── data_load.py   # baixa a chuva do Open-Meteo
 evals/
 └── casos.json         # perguntas com SQL de referência e resultado esperado
 ```
-
-## Limitações
-
-- Há uma única conversa, compartilhada por todos os clientes da API.
-- A memória da conversa fica só na RAM: some ao encerrar o servidor.
-- Cada resposta traz no máximo um gráfico.
-- A API não tem autenticação. Use-a localmente ou em uma rede confiável.
-- O agente só conhece a tabela `chuva`.
 
 ## Projetos futuros
 
