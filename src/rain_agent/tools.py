@@ -188,9 +188,8 @@ def pie_plot(label_column: str, size_column: str, plot_name: str, plot_title: st
 
 @tool
 def update_data(local: str = "salvador", start_date: str = "2025-01-01", end_date: str = "2025-12-31"):
-    """Atualiza o banco de dados com dados da api do openmeteo apenas se a cidade requisitada
-    ou período requisitado não estiver presente no banco
-    Cria o banco caso ele não exista
+    """Apenas caso a tool execute_query seja executada e algum os dados requisitados não estejam presentes no banco, 
+    atualiza o banco de dados com request dos dados faltantes para a api do openmeteo
     
     Args:
         local: local das medições (em pt-br e tudo minúsculo)
